@@ -1,0 +1,46 @@
+name: Release automático
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (historial completo)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # necesario para ver commits y tags anteriores
+
+      - name: Obtener tag anterior
+        id: prev
+        run: |
+          PREV=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || echo "")
+          echo "tag=$PREV" >> "$GITHUB_OUTPUT"
+
+      - name: Generar changelog (log de commits)
+        run: |
+          if [ -n "${{ steps.prev.outputs.tag }}" ]; then
+            RANGE="${{ steps.prev.outputs.tag }}..${GITHUB_REF_NAME}"
+          else
+            RANGE="${GITHUB_REF_NAME}"
+          fi
+          {
+            echo "## Cambios en ${GITHUB_REF_NAME}"
+            echo ""
+            git log "$RANGE" --pretty=format:"- %s (%h) — %an"
+            echo ""
+          } > CHANGELOG_RELEASE.md
+
+      - name: Crear release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Release ${{ github.ref_name }}
+          body_path: CHANGELOG_RELEASE.md
+          generate_release_notes: true   # agrega PRs y contribuidores automáticamente
+          prerelease: ${{ contains(github.ref_name, '-') }}  # v1.0.0-beta => pre-release
